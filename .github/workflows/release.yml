@@ -1,0 +1,22 @@
+name: Release
+
+# Al pushear un tag (p. ej. v1.0.0) arma el zip con .pkgmeta y lo sube a CurseForge y a GitHub Releases.
+on:
+  push:
+    tags:
+      - "*"
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # para crear el GitHub Release
+    env:
+      CF_API_KEY: ${{ secrets.CF_API_KEY }}
+      GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # el packager arma el changelog con el historial de commits
+
+      - uses: BigWigsMods/packager@v2

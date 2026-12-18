@@ -1,0 +1,10 @@
+## Interface: 16001
+## Title: BetterAHDB Crafting
+## Notes: Materials cost, sale price and profit of the selected recipe in the professions window, from BetterAHDB's prices
+## Version: @project-version@
+## Dependencies: BetterAHDB
+## SavedVariables: BetterAHDB_CraftingDB
+## X-License: MIT
+## X-Curse-Project-ID: 1885427
+
+Crafting.lua

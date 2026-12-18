@@ -1,0 +1,5 @@
+package-as: BetterAHDB_Crafting
+
+ignore:
+  - .luacheckrc
+  - .editorconfig

@@ -6,7 +6,8 @@
 --   - the result sells for its lowest price in that same scan, times how many one craft makes (the minimum when it
 --     varies); enchants make no item: only their materials show;
 --   - profit = sale minus the AH cut minus the materials (the deposit isn't counted).
--- Hovering the lines lists each material's price and where it comes from. /bahdb crafting [on|off].
+-- Hovering the lines lists each material's cost and, under it, its known prices for one, cheapest first.
+-- /bahdb crafting [on|off].
 -- Same place as Auctionator's crafting lines: with Auctionator these go right below its.
 local addonName = ...
 local B = BetterAHDB
@@ -71,18 +72,19 @@ local function readMerchant()
   refresh()
 end
 
--- What this character pays a merchant for the item, the lowest of: what it saw itself, and the price without discount
--- at merchants of its side or neutral ones. Unit price and its discount (0 to 1); nil if no merchant seen selling it.
-local function merchantPrice(itemID)
+-- What merchants sell the item for to this character, unit prices: the lowest without discount at merchants of its side
+-- or neutral ones, and the lowest it saw itself when cheaper than that (a reputation discount) or the only one known,
+-- with that discount (0 to 1). Each nil when unknown.
+local function merchantPrices(itemID)
   local own = db.paid[charKey()]
-  local price = own and own[itemID]
+  local paid = own and own[itemID]
   local base
   for _, side in ipairs({B:PlayerFaction(), "Neutral"}) do
     local b = db.base[side] and db.base[side][itemID]
     if b and (not base or b < base) then base = b end
   end
-  if base and (not price or base < price) then price = base end
-  if price then return price, base and price < base and 1 - price / base or 0 end
+  if paid and base and paid >= base then paid = nil end
+  return base, paid, paid and base and 1 - paid / base or 0
 end
 
 -- Prices ------------------------------------------------------------------------------------------------------------
@@ -94,13 +96,24 @@ local function ahPrice(itemID, houseKey)
   if p and p[2] > 0 then return p[2], p[1] end
 end
 
--- A material's lowest price: {unit, source = "merchant" or "AH", off = merchant discount, ts = AH scan time,
--- alt = the other source's unit price if it has one}; nil if neither has it.
+-- A material's known unit prices, cheapest first: {unit = the cheapest, known = {{unit, label, order, AH scan time},
+-- ...}}; nil if none.
+-- On a tie the merchant goes first (always there, unlike the AH's lowest auction).
 local function materialPrice(itemID, houseKey)
-  local vendor, off = merchantPrice(itemID)
+  local known = {}
+  local base, paid, off = merchantPrices(itemID)
+  if paid then
+    known[#known + 1] = {paid, off > 0.005 and ("merchant -%d%%"):format(off * 100 + 0.5) or "merchant", 1}
+  end
+  if base then known[#known + 1] = {base, "merchant", 2} end
   local ah, ts = ahPrice(itemID, houseKey)
-  if vendor and not (ah and ah < vendor) then return {unit = vendor, source = "merchant", off = off, alt = ah} end
-  if ah then return {unit = ah, source = "AH", ts = ts, alt = vendor} end
+  if ah then known[#known + 1] = {ah, "AH", 3, ts} end
+  if #known == 0 then return end
+  table.sort(known, function(a, b)
+    if a[1] ~= b[1] then return a[1] < b[1] end
+    return a[3] < b[3]
+  end)
+  return {unit = known[1][1], known = known}
 end
 
 -- The selected recipe's numbers, nil when it has no materials (or no recipe is selected):
@@ -186,25 +199,19 @@ local function showTooltip(self)
   GameTooltip:AddLine(current.count > 1 and ("One craft (makes %d)"):format(current.count) or "One craft")
   for _, m in ipairs(current.materials) do
     local name = C_Item.GetItemInfo(m.itemID) or ("item " .. m.itemID)
-    local value, p = GREY .. "no price|r", m.price
-    if p then
-      local from
-      if p.source == "AH" then
-        from = "AH " .. B:Age(p.ts) .. " ago"
-        if p.alt then from = from .. ", merchant " .. B:Money(p.alt * m.qty) end
-      else
-        from = p.off > 0.005 and ("merchant -%d%%"):format(p.off * 100 + 0.5) or "merchant"
-        if p.alt then from = from .. ", AH " .. B:Money(p.alt * m.qty) end
-      end
-      value = B:Money(p.unit * m.qty) .. GREY .. " (" .. from .. ")|r"
+    local p = m.price
+    GameTooltip:AddDoubleLine(("%s x%d"):format(name, m.qty), p and B:Money(p.unit * m.qty) or (GREY .. "no price|r"),
+                              1, 1, 1, 1, 1, 1)
+    -- each known price for one, cheapest first
+    for _, k in ipairs(p and p.known or {}) do
+      local label = k[4] and (k[2] .. ", " .. B:Age(k[4]) .. " ago") or k[2]
+      GameTooltip:AddDoubleLine("    " .. label, B:Money(k[1]) .. " each", 0.6, 0.6, 0.6, 0.6, 0.6, 0.6)
     end
-    GameTooltip:AddDoubleLine(("%s x%d"):format(name, m.qty), value, 1, 1, 1, 1, 1, 1)
   end
   GameTooltip:AddLine(" ")
-  GameTooltip:AddLine(("Each material at the lower of: the lowest price in the last scan at the %s AH, and a" ..
-                         " merchant's (with your reputation discount at merchants this character visited). Profit" ..
-                         " after the %d%% AH cut, without the deposit."):format(B:PlayerFaction(), AH_CUT * 100), 0.6,
-                      0.6, 0.6, true)
+  GameTooltip:AddLine(("Each material at its cheapest price: the lowest in the last scan at the %s AH, or a" ..
+                         " merchant's (with the reputation discount this character got there). Profit after the %d%%" ..
+                         " AH cut, without the deposit."):format(B:PlayerFaction(), AH_CUT * 100), 0.6, 0.6, 0.6, true)
   GameTooltip:Show()
 end
 
